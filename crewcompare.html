@@ -55,6 +55,9 @@ canvas{display:block;width:100%;height:500px}
 .legend{display:flex;flex-wrap:wrap;gap:12px 18px;padding:4px 17px 15px;color:var(--muted);font-size:11px}
 .legend-item{display:flex;align-items:center;gap:6px}
 .legend-line{width:22px;height:3px;border-radius:2px}
+.limit-row{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+.limit-row .select{min-width:0}
+.limit-row .select.invalid{border-color:var(--danger)}
 .legend-line.dashed{height:0;border-radius:0;border-top:3px dashed}
 .legend-trend{color:var(--text)}
 .note{padding:0 17px 16px;color:#687080;font-size:11px;line-height:1.5}
@@ -136,6 +139,14 @@ canvas{display:block;width:100%;height:500px}
     <div class="control-section">
       <div class="control-heading">Y-Axis Maximum</div>
       <input id="maxYInput" class="select" type="number" min="0.1" step="0.5" value="10" inputmode="decimal" aria-label="Maximum Y axis value">
+    </div>
+
+    <div class="control-section">
+      <div class="control-heading">Stop Time Limits (s)</div>
+      <div class="limit-row">
+        <input id="minLimitInput" class="select" type="number" step="0.5" placeholder="No min" inputmode="decimal" aria-label="Hide stops shorter than this many seconds">
+        <input id="maxLimitInput" class="select" type="number" step="0.5" placeholder="No max" inputmode="decimal" aria-label="Hide stops longer than this many seconds">
+      </div>
     </div>
 
     <div class="control-section">
@@ -230,6 +241,21 @@ let mappingModes = {               // "overlay" | "chronological", remembered pe
 };
 let maxYSetting = METRICS[metric].defaultMax;
 let chartHitTargets = [];
+
+// Stops outside these limits are left out of the chart and the trendlines.
+// Kept per metric; null means no limit. A stop exactly on a limit is kept.
+const limits = Object.fromEntries(Object.keys(METRICS).map(m => [m, { min: null, max: null }]));
+
+function withinLimits(row) {
+    const { min, max } = limits[metric];
+    const value = metricValue(row);
+    return (min === null || value >= min) && (max === null || value <= max);
+}
+
+function limitsReversed() {
+    const { min, max } = limits[metric];
+    return min !== null && max !== null && min > max;
+}
 
 const TREND_NEUTRAL = "#e8eaf0";   // single-car mode, where colors identify events
 let showTrend = false;
@@ -567,6 +593,18 @@ function drawChart() {
     // -------------------------------------------
 
     let series = [];        // [{key, color, rows}]
+    let hiddenStops = 0;    // stops left out by the time limits
+
+    function keepStop(row) {
+        if (withinLimits(row)) return true;
+        hiddenStops++;
+        return false;
+    }
+
+    if (limitsReversed()) {
+        emptyMessage("The minimum stop time is higher than the maximum.", "Check limits");
+        return;
+    }
     const chronological = mappingModes[mode] === "chronological";
 
     if (mode === "single") {
@@ -578,12 +616,14 @@ function drawChart() {
             const rows = event.rows
                 .filter(r => r.car === selectedMember && metricValue(r) !== null)
                 .filter((row, idx, arr) => idx === arr.findIndex(r => r.stopid === row.stopid))
+                .filter(keepStop)
                 .sort((a,b) => a.stopnum - b.stopnum);
 
             if (rows.length) series.push({ key: event.key, color: eventColor(event.key), rows });
         }
 
         if (!series.length) {
+            if (hiddenStops) { emptyMessage(`All ${hiddenStops} stops are outside the time limits.`, `${hiddenStops} hidden by limits`); return; }
             emptyMessage(`No ${metricInfo.label.toLowerCase()} data for ${selectedMember} in the selected events.`, `Car ${selectedMember} · No stops`);
             return;
         }
@@ -599,6 +639,7 @@ function drawChart() {
                 const rows = event.rows
                     .filter(r => r.car === car && metricValue(r) !== null)
                     .filter((row, idx, arr) => idx === arr.findIndex(r => r.stopid === row.stopid))
+                    .filter(keepStop)
                     .sort((a,b) => a.stopnum - b.stopnum);
 
                 if (rows.length) series.push({ key: car, color: carColor.get(car), rows });
@@ -606,6 +647,7 @@ function drawChart() {
         }
 
         if (!series.length) {
+            if (hiddenStops) { emptyMessage(`All ${hiddenStops} stops are outside the time limits.`, `${hiddenStops} hidden by limits`); return; }
             emptyMessage(`No ${metricInfo.label.toLowerCase()} data for the selected cars in the selected events.`, "No stops");
             return;
         }
@@ -839,12 +881,13 @@ function drawChart() {
     ctx.restore();
 
     const totalStops = series.reduce((n,s) => n+s.rows.length,0);
+    const hiddenText = hiddenStops ? ` · ${hiddenStops} hidden by limits` : "";
     if (mode === "single") {
-        $("chartSubtitle").textContent = `Car ${selectedMember} · ${totalStops} stops · ${chronological ? "Chronological" : "Overlay"}`;
+        $("chartSubtitle").textContent = `Car ${selectedMember} · ${totalStops} stops · ${chronological ? "Chronological" : "Overlay"}${hiddenText}`;
     } else {
         const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
         const eventText = compareEvents.size === 1 ? [...compareEvents][0] : plural(compareEvents.size, "event");
-        $("chartSubtitle").textContent = `${plural(new Set(series.map(s => s.key)).size, "car")} · ${eventText} · ${totalStops} stops`;
+        $("chartSubtitle").textContent = `${plural(new Set(series.map(s => s.key)).size, "car")} · ${eventText} · ${totalStops} stops${hiddenText}`;
     }
 }
 
@@ -897,8 +940,25 @@ $("metricSelect").onchange = () => {
     metric = $("metricSelect").value;
     maxYSetting = METRICS[metric].defaultMax;
     $("maxYInput").value = maxYSetting;
+    $("minLimitInput").value = limits[metric].min ?? "";
+    $("maxLimitInput").value = limits[metric].max ?? "";
+    updateLimitValidity();
     renderChart();
 };
+
+function updateLimitValidity() {
+    for (const id of ["minLimitInput", "maxLimitInput"]) {
+        $(id).classList.toggle("invalid", limitsReversed());
+    }
+}
+
+for (const [id, bound] of [["minLimitInput", "min"], ["maxLimitInput", "max"]]) {
+    $(id).addEventListener("input", () => {
+        limits[metric][bound] = toNumOrNull($(id).value);
+        updateLimitValidity();
+        renderChart();
+    });
+}
 
 $("modeToggle").onclick = () => {
     mode = mode === "single" ? "compare" : "single";
