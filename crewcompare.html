@@ -80,6 +80,9 @@ canvas{display:block;width:100%;height:500px}
     box-shadow: var(--shadow);
 }
 
+/* Compare mode shows two lists, so keep both short enough to stay beside the chart. */
+.controls.compare .event-list{max-height:185px}
+
 @media(max-width:900px){body{padding:16px}.dashboard{grid-template-columns:1fr}.controls{position:static}.event-list{max-height:240px}}
 </style>
 </head>
@@ -100,7 +103,7 @@ canvas{display:block;width:100%;height:500px}
 <div id="error" class="error"></div>
 
 <section class="dashboard" style="margin-top:20px">
-<aside class="panel controls">
+<aside id="controls" class="panel controls">
   <div class="panel-header"><div class="panel-title">Graph Controls</div></div>
   <div class="panel-body">
 
@@ -128,19 +131,12 @@ canvas{display:block;width:100%;height:500px}
       </select>
     </div>
 
-    <div id="compareEventControls" class="control-section" style="display:none">
-      <div class="control-heading">Event</div>
-      <select id="eventSelect" class="select">
-        <option value="">Select an event</option>
-      </select>
-    </div>
-
     <div class="control-section">
       <div class="control-heading">Y-Axis Maximum</div>
       <input id="maxYInput" class="select" type="number" min="0.1" step="0.5" value="10" inputmode="decimal" aria-label="Maximum Y axis value">
     </div>
 
-    <div id="mappingSection" class="control-section">
+    <div class="control-section">
       <div class="control-heading">X-Axis Mapping</div>
       <button id="mappingToggle" class="mode-toggle" type="button" aria-pressed="false">
         <span>Toggle mapping</span>
@@ -148,7 +144,7 @@ canvas{display:block;width:100%;height:500px}
       </button>
     </div>
 
-    <div id="singleEventListSection" class="control-section">
+    <div class="control-section">
       <div class="control-heading">Events</div>
       <div class="button-row">
         <button id="selectAll" class="small-btn">All</button>
@@ -183,9 +179,6 @@ canvas{display:block;width:100%;height:500px}
   </div>
   <div id="legend" class="legend"></div>
   <div class="note" id="chartNote">
-    Every recorded stop belonging to the selected car and selected events is plotted.
-    Each event gets its own color. Stops are plotted in stop-number order within each event.
-    A thin white ring around a point means that stop happened under a yellow flag.
   </div>
 </section>
 </section>
@@ -214,14 +207,17 @@ let cars = [];         // sorted list of car numbers (as strings)
 let carColor = new Map();
 
 let selectedEvents = new Set();   // single-car mode: which events to show
+let compareEvents = new Set();    // compare mode: which events to show
 let selectedCars = new Set();     // compare mode: which cars to overlay
 
 let selectedMember = "";          // single-car mode: the one car being graphed
-let selectedEvent = "";           // compare mode: the one event being graphed
 
 let mode = "single";               // "single" | "compare"
 let metric = "stationary";
-let mappingMode = "overlay";       // single-car mode only: "overlay" | "chronological"
+let mappingModes = {               // "overlay" | "chronological", remembered per view mode
+    single: "overlay",
+    compare: "chronological"
+};
 let maxYSetting = METRICS[metric].defaultMax;
 let chartHitTargets = [];
 
@@ -315,7 +311,7 @@ function buildEvents() {
 
     events = [...map.values()].sort((a, b) => a.key.localeCompare(b.key, undefined, { numeric: true }));
     selectedEvents = new Set(events.map(e => e.key));
-    if (events.length && !selectedEvent) selectedEvent = events[0].key;
+    compareEvents = new Set(events.slice(0, 1).map(e => e.key));
 }
 
 function buildCars() {
@@ -328,6 +324,51 @@ function buildCars() {
 function eventColor(key) {
     const idx = events.findIndex(e => e.key === key);
     return PALETTE[(idx < 0 ? 0 : idx) % PALETTE.length];
+}
+
+// The event selection belonging to the current view mode.
+function activeEventSet() {
+    return mode === "single" ? selectedEvents : compareEvents;
+}
+
+// Cars with at least one stop in any of the events selected in compare mode.
+function availableCompareCars() {
+    const present = new Set();
+    for (const event of events) {
+        if (!compareEvents.has(event.key)) continue;
+        for (const row of event.rows) present.add(row.car);
+    }
+    return cars.filter(c => present.has(c));
+}
+
+// Selected cars that are actually present in the selected events. Cars that
+// drop out stay in selectedCars, so they return when their event does.
+function activeCompareCars() {
+    return availableCompareCars().filter(c => selectedCars.has(c));
+}
+
+/*
+ * The palette has fewer colors than a full field has cars, so two selected
+ * cars can start out sharing one. Give the later one an unused color while
+ * any are left.
+ */
+function resolveCarColors() {
+    const used = new Set();
+    const clashes = [];
+    for (const car of selectedCars) {
+        const color = carColor.get(car);
+        if (used.has(color)) clashes.push(car);
+        else used.add(color);
+    }
+    for (const car of clashes) {
+        const free = PALETTE.find(c => !used.has(c));
+        if (!free) break;
+        carColor.set(car, free);
+        used.add(free);
+    }
+    for (const el of $("carList").querySelectorAll("[data-car]")) {
+        el.style.color = carColor.get(el.dataset.car);
+    }
 }
 
 // ---------------------------------------------
@@ -349,37 +390,25 @@ function renderCarSelect() {
     select.value = selectedMember;
 }
 
-function renderEventSelect() {
-    const select = $("eventSelect");
-    select.innerHTML = `<option value="">Select an event</option>`;
-
-    for (const event of events) {
-        const option = document.createElement("option");
-        option.value = event.key;
-        option.textContent = `${event.key} (${event.rows.length} stops)`;
-        select.appendChild(option);
-    }
-
-    if (events.length && !selectedEvent) selectedEvent = events[0].key;
-    select.value = selectedEvent;
-}
-
 function renderEventChecklist() {
     const container = $("eventList");
     container.innerHTML = "";
+    const selection = activeEventSet();
 
     for (const event of events) {
-        const color = eventColor(event.key);
+        // In compare mode color identifies the car, so event names stay neutral.
+        const color = mode === "single" ? eventColor(event.key) : "var(--text)";
 
         const label = document.createElement("label");
         label.className = "event-option";
 
         const checkbox = document.createElement("input");
         checkbox.type = "checkbox";
-        checkbox.checked = selectedEvents.has(event.key);
+        checkbox.checked = selection.has(event.key);
         checkbox.onchange = () => {
-            if (checkbox.checked) selectedEvents.add(event.key);
-            else selectedEvents.delete(event.key);
+            if (checkbox.checked) selection.add(event.key);
+            else selection.delete(event.key);
+            if (mode === "compare") renderCarChecklist();
             renderChart();
         };
 
@@ -398,17 +427,16 @@ function renderEventChecklist() {
         container.appendChild(label);
     }
 
-    $("eventCount").textContent = selectedEvents.size;
+    $("eventCount").textContent = selection.size;
 }
 
 function renderCarChecklist() {
     const container = $("carList");
     container.innerHTML = "";
 
-    const eventRows = events.find(e => e.key === selectedEvent)?.rows ?? [];
-    const availableCars = cars.filter(c => eventRows.some(r => r.car === c));
+    const eventRows = events.filter(e => compareEvents.has(e.key)).flatMap(e => e.rows);
 
-    for (const car of availableCars) {
+    for (const car of availableCompareCars()) {
         const color = carColor.get(car);
         const count = eventRows.filter(r => r.car === car).length;
 
@@ -426,7 +454,7 @@ function renderCarChecklist() {
 
         const text = document.createElement("div");
         text.style.minWidth = "0";
-        text.innerHTML = `<div class="event-name" style="color:${color}">Car ${escapeHtml(car)}</div>`;
+        text.innerHTML = `<div class="event-name" data-car="${escapeHtml(car)}" style="color:${color}">Car ${escapeHtml(car)}</div>`;
 
         const countEl = document.createElement("span");
         countEl.className = "event-count";
@@ -436,24 +464,25 @@ function renderCarChecklist() {
         container.appendChild(label);
     }
 
-    $("carCount").textContent = selectedCars.size;
-}
-
-function resetCarsForEvent() {
-    const eventRows = events.find(e => e.key === selectedEvent)?.rows ?? [];
-    const availableCars = cars.filter(c => eventRows.some(r => r.car === c));
-    selectedCars = new Set(availableCars);
+    $("carCount").textContent = activeCompareCars().length;
 }
 
 function applyModeVisibility() {
     const single = mode === "single";
     $("singleCarControls").style.display = single ? "" : "none";
-    $("compareEventControls").style.display = single ? "none" : "";
-    $("mappingSection").style.display = single ? "" : "none";
-    $("singleEventListSection").style.display = single ? "" : "none";
     $("compareCarListSection").style.display = single ? "none" : "";
     $("modeValue").textContent = single ? "Single Car" : "Compare Cars";
     $("modeToggle").setAttribute("aria-pressed", single ? "false" : "true");
+    $("controls").classList.toggle("compare", !single);
+
+    const chrono = mappingModes[mode] === "chronological";
+    $("mappingMode").textContent = chrono ? "Chronological" : "Overlay";
+    $("mappingToggle").setAttribute("aria-pressed", chrono ? "true" : "false");
+
+    $("chartNote").textContent = (single
+        ? "Every recorded stop belonging to the selected car and selected events is plotted. Each event gets its own color. Stops are plotted in stop-number order within each event."
+        : "Every recorded stop for the selected cars in the selected events is plotted. Each car gets its own color, with a separate line for each event. Chronological places events side by side; Overlay stacks them by stop number.")
+        + " A thin white ring around a point means that stop happened under a yellow flag.";
 }
 
 // ---------------------------------------------
@@ -499,7 +528,7 @@ function drawChart() {
     // -------------------------------------------
 
     let series = [];        // [{key, color, rows}]
-    let chronological = false;
+    const chronological = mappingModes[mode] === "chronological";
 
     if (mode === "single") {
         if (!selectedMember) { emptyMessage("Select a car to graph.", "Select a car"); return; }
@@ -519,25 +548,26 @@ function drawChart() {
             emptyMessage(`No ${metricInfo.label.toLowerCase()} data for ${selectedMember} in the selected events.`, `Car ${selectedMember} · No stops`);
             return;
         }
-
-        chronological = mappingMode === "chronological";
     } else {
-        if (!selectedEvent) { emptyMessage("Select an event to graph.", "Select an event"); return; }
-        if (!selectedCars.size) { emptyMessage("Select at least one car.", "Select cars"); return; }
+        const activeEvents = events.filter(e => compareEvents.has(e.key));
+        if (!activeEvents.length) { emptyMessage("Select at least one event.", "Select events"); return; }
+        const activeCars = activeCompareCars();
+        if (!activeCars.length) { emptyMessage("Select at least one car.", "Select cars"); return; }
 
-        const eventRows = events.find(e => e.key === selectedEvent)?.rows ?? [];
+        // One line per car per event, so a line never joins two different races.
+        for (const car of activeCars) {
+            for (const event of activeEvents) {
+                const rows = event.rows
+                    .filter(r => r.car === car && metricValue(r) !== null)
+                    .filter((row, idx, arr) => idx === arr.findIndex(r => r.stopid === row.stopid))
+                    .sort((a,b) => a.stopnum - b.stopnum);
 
-        for (const car of cars) {
-            if (!selectedCars.has(car)) continue;
-            const rows = eventRows
-                .filter(r => r.car === car && metricValue(r) !== null)
-                .sort((a,b) => a.stopnum - b.stopnum);
-
-            if (rows.length) series.push({ key: car, color: carColor.get(car), rows });
+                if (rows.length) series.push({ key: car, color: carColor.get(car), rows });
+            }
         }
 
         if (!series.length) {
-            emptyMessage(`No ${metricInfo.label.toLowerCase()} data for the selected cars in ${selectedEvent}.`, `${selectedEvent} · No stops`);
+            emptyMessage(`No ${metricInfo.label.toLowerCase()} data for the selected cars in the selected events.`, "No stops");
             return;
         }
     }
@@ -595,7 +625,52 @@ function drawChart() {
     // X GRID + LABELS
     // -------------------------------------------
 
-    if (chronological) {
+    const spacing = xEntries.length > 1 ? plotW / (xEntries.length - 1) : plotW;
+
+    if (chronological && mode === "compare") {
+        // Group the axis by event: one label per event, dividers between events,
+        // and individual stop numbers only when there is room for them.
+        const showStops = spacing >= 24;
+        const groups = [];
+        xEntries.forEach((entry, i) => {
+            const last = groups[groups.length - 1];
+            if (last && last.event === entry.event) last.end = i;
+            else groups.push({ event: entry.event, start: i, end: i });
+        });
+
+        ctx.font = "10px Inter, system-ui, sans-serif";
+        ctx.textAlign = "center";
+
+        if (showStops) {
+            for (let i = 0; i < xEntries.length; i++) {
+                const xx = x(i);
+                ctx.strokeStyle = "#222832"; ctx.lineWidth = 1;
+                ctx.beginPath(); ctx.moveTo(xx,top); ctx.lineTo(xx,height-bottom); ctx.stroke();
+                ctx.fillStyle = "#7f8796";
+                ctx.fillText(`#${xEntries[i].stopnum}`, xx, height-bottom+18);
+            }
+        }
+
+        // Event labels use a second row when they would collide, if it is free.
+        const labelRows = (showStops ? [32] : [18, 32]).map(offset => ({ offset, right: -Infinity }));
+
+        for (const group of groups) {
+            if (group.start > 0) {
+                const xx = (x(group.start - 1) + x(group.start)) / 2;
+                ctx.strokeStyle = "#3a4150"; ctx.lineWidth = 1;
+                ctx.beginPath(); ctx.moveTo(xx,top); ctx.lineTo(xx,height-bottom+6); ctx.stroke();
+            }
+
+            const center = (x(group.start) + x(group.end)) / 2;
+            const half = ctx.measureText(group.event).width / 2;
+            const labelRow = labelRows.find(r => center - half > r.right + 6);
+            if (labelRow) {
+                ctx.fillStyle = "#9aa1b0";
+                ctx.fillText(group.event, center, height-bottom+labelRow.offset);
+                labelRow.right = center + half;
+            }
+        }
+    } else if (chronological) {
         const maxLabels = 18;
         const labelEvery = Math.max(1, Math.ceil(xEntries.length / maxLabels));
 
@@ -630,9 +705,17 @@ function drawChart() {
     // SERIES LINES + DOTS
     // -------------------------------------------
 
+    // Compare mode can put hundreds of stops on screen, so shrink the dots as
+    // they get closer together and lighten lines when many events are stacked.
+    const compareMany = mode === "compare" && compareEvents.size > 1;
+    const dotR = compareMany && chronological ? Math.max(2.5, Math.min(5, spacing * 0.45)) : 5;
+    const lineW = dotR < 4 ? 1.5 : 2.5;
+    const lineAlpha = compareMany && !chronological ? 0.4 : 1;
+
     for (const s of series) {
         ctx.strokeStyle = s.color;
-        ctx.lineWidth = 2.5;
+        ctx.globalAlpha = lineAlpha;
+        ctx.lineWidth = lineW;
         ctx.lineJoin = "round";
         ctx.lineCap = "round";
         ctx.beginPath();
@@ -645,6 +728,7 @@ function drawChart() {
             if (first) { ctx.moveTo(xx,yy); first = false; } else { ctx.lineTo(xx,yy); }
         }
         ctx.stroke();
+        ctx.globalAlpha = 1;
 
         for (const row of s.rows) {
             const index = indexByX.get(xKey(row));
@@ -652,15 +736,15 @@ function drawChart() {
             const xx = x(index), yy = y(metricValue(row));
 
             ctx.fillStyle = s.color;
-            ctx.beginPath(); ctx.arc(xx,yy,5,0,Math.PI*2); ctx.fill();
+            ctx.beginPath(); ctx.arc(xx,yy,dotR,0,Math.PI*2); ctx.fill();
 
             ctx.fillStyle = "#171a21";
-            ctx.beginPath(); ctx.arc(xx,yy,2,0,Math.PI*2); ctx.fill();
+            ctx.beginPath(); ctx.arc(xx,yy,dotR*0.4,0,Math.PI*2); ctx.fill();
 
             if (row.yellow) {
                 ctx.strokeStyle = "#ffffff";
                 ctx.lineWidth = 1.3;
-                ctx.beginPath(); ctx.arc(xx,yy,7.5,0,Math.PI*2); ctx.stroke();
+                ctx.beginPath(); ctx.arc(xx,yy,dotR+2.5,0,Math.PI*2); ctx.stroke();
             }
 
             chartHitTargets.push({ x: xx, y: yy, row, seriesKey: s.key });
@@ -682,7 +766,9 @@ function drawChart() {
     if (mode === "single") {
         $("chartSubtitle").textContent = `Car ${selectedMember} · ${totalStops} stops · ${chronological ? "Chronological" : "Overlay"}`;
     } else {
-        $("chartSubtitle").textContent = `${selectedEvent} · ${series.length} cars · ${totalStops} stops`;
+        const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+        const eventText = compareEvents.size === 1 ? [...compareEvents][0] : plural(compareEvents.size, "event");
+        $("chartSubtitle").textContent = `${plural(new Set(series.map(s => s.key)).size, "car")} · ${eventText} · ${totalStops} stops`;
     }
 }
 
@@ -700,8 +786,7 @@ function renderLegend() {
             legend.appendChild(item);
         }
     } else {
-        for (const car of cars) {
-            if (!selectedCars.has(car)) continue;
+        for (const car of activeCompareCars()) {
             const color = carColor.get(car);
             const item = document.createElement("span");
             item.className = "legend-item";
@@ -712,8 +797,9 @@ function renderLegend() {
 }
 
 function renderChart() {
-    $("eventCount").textContent = selectedEvents.size;
-    $("carCount").textContent = selectedCars.size;
+    resolveCarColors();
+    $("eventCount").textContent = activeEventSet().size;
+    $("carCount").textContent = activeCompareCars().length;
     $("chartTitle").textContent = `${METRICS[metric].label} by ${mode === "single" ? "Event" : "Car"}`;
     drawChart();
     renderLegend();
@@ -733,24 +819,14 @@ $("metricSelect").onchange = () => {
 $("modeToggle").onclick = () => {
     mode = mode === "single" ? "compare" : "single";
     applyModeVisibility();
-
-    if (mode === "compare") {
-        if (!selectedEvent && events.length) selectedEvent = events[0].key;
-        $("eventSelect").value = selectedEvent;
-        resetCarsForEvent();
-        renderCarChecklist();
-    } else {
-        renderEventChecklist();
-    }
-
+    renderEventChecklist();
+    renderCarChecklist();
     renderChart();
 };
 
 $("mappingToggle").onclick = () => {
-    mappingMode = mappingMode === "overlay" ? "chronological" : "overlay";
-    const chrono = mappingMode === "chronological";
-    $("mappingMode").textContent = chrono ? "Chronological" : "Overlay";
-    $("mappingToggle").setAttribute("aria-pressed", chrono ? "true" : "false");
+    mappingModes[mode] = mappingModes[mode] === "overlay" ? "chronological" : "overlay";
+    applyModeVisibility();
     renderChart();
 };
 
@@ -771,19 +847,20 @@ $("memberSelect").onchange = () => {
     renderChart();
 };
 
-$("eventSelect").onchange = () => {
-    selectedEvent = $("eventSelect").value;
-    resetCarsForEvent();
+function setAllEvents(checked) {
+    const selection = activeEventSet();
+    selection.clear();
+    if (checked) events.forEach(e => selection.add(e.key));
+    renderEventChecklist();
     renderCarChecklist();
     renderChart();
-};
+}
 
-$("selectAll").onclick = () => { selectedEvents = new Set(events.map(e => e.key)); renderEventChecklist(); renderChart(); };
-$("selectNone").onclick = () => { selectedEvents.clear(); renderEventChecklist(); renderChart(); };
+$("selectAll").onclick = () => setAllEvents(true);
+$("selectNone").onclick = () => setAllEvents(false);
 
 $("selectAllCars").onclick = () => {
-    const eventRows = events.find(e => e.key === selectedEvent)?.rows ?? [];
-    selectedCars = new Set(cars.filter(c => eventRows.some(r => r.car === c)));
+    selectedCars = new Set(availableCompareCars());
     renderCarChecklist(); renderChart();
 };
 $("selectNoneCars").onclick = () => { selectedCars.clear(); renderCarChecklist(); renderChart(); };
@@ -831,7 +908,7 @@ $("chart").addEventListener("mousemove", (event) => {
     const tooltip = $("chartTooltip");
     if (!nearest || nearestDistance > 12) { tooltip.style.display = "none"; return; }
 
-    const label = mode === "single" ? nearest.row.event : `Car ${nearest.row.car}`;
+    const label = mode === "single" ? nearest.row.event : `Car ${nearest.row.car} · ${nearest.row.event}`;
     const flag = nearest.row.yellow ? " • Yellow Flag" : "";
     tooltip.textContent = `${label} #${nearest.row.stopnum} · ${metricValue(nearest.row).toFixed(3)}s${flag}`;
     tooltip.style.left = `${event.clientX + 12}px`;
@@ -867,9 +944,8 @@ async function loadData() {
         buildEvents();
         buildCars();
         renderCarSelect();
-        renderEventSelect();
         renderEventChecklist();
-        resetCarsForEvent();
+        selectedCars = new Set(availableCompareCars());
         renderCarChecklist();
         applyModeVisibility();
         renderChart();
