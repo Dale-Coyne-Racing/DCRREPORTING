@@ -55,6 +55,8 @@ canvas{display:block;width:100%;height:500px}
 .legend{display:flex;flex-wrap:wrap;gap:12px 18px;padding:4px 17px 15px;color:var(--muted);font-size:11px}
 .legend-item{display:flex;align-items:center;gap:6px}
 .legend-line{width:22px;height:3px;border-radius:2px}
+.legend-line.dashed{height:0;border-radius:0;border-top:3px dashed}
+.legend-trend{color:var(--text)}
 .note{padding:0 17px 16px;color:#687080;font-size:11px;line-height:1.5}
 .empty{padding:15px;border:1px dashed var(--border);border-radius:8px;color:var(--muted);font-size:12px}
 .back{display:inline-block;margin-top:24px;color:var(--muted);font-size:11px;text-decoration:none}
@@ -145,6 +147,14 @@ canvas{display:block;width:100%;height:500px}
     </div>
 
     <div class="control-section">
+      <div class="control-heading">Trendline</div>
+      <button id="trendToggle" class="mode-toggle" type="button" aria-pressed="false">
+        <span>Toggle trendline</span>
+        <span id="trendValue" class="mode-value">Off</span>
+      </button>
+    </div>
+
+    <div class="control-section">
       <div class="control-heading">Events</div>
       <div class="button-row">
         <button id="selectAll" class="small-btn">All</button>
@@ -220,6 +230,10 @@ let mappingModes = {               // "overlay" | "chronological", remembered pe
 };
 let maxYSetting = METRICS[metric].defaultMax;
 let chartHitTargets = [];
+
+const TREND_NEUTRAL = "#e8eaf0";   // single-car mode, where colors identify events
+let showTrend = false;
+let trends = new Map();            // car -> {color, x1, y1, x2, y2}, for the chart as last drawn
 
 const $ = id => document.getElementById(id);
 
@@ -489,12 +503,37 @@ function applyModeVisibility() {
 // CHART
 // ---------------------------------------------
 
+/*
+ * Least-squares straight line through [x, y] points, returned as its two
+ * endpoints. Null when there are fewer than two distinct x positions.
+ */
+function fitTrend(points) {
+    const n = points.length;
+    if (!n) return null;
+    const meanX = points.reduce((t, p) => t + p[0], 0) / n;
+    const meanY = points.reduce((t, p) => t + p[1], 0) / n;
+
+    let sxx = 0, sxy = 0, x1 = Infinity, x2 = -Infinity;
+    for (const [px, py] of points) {
+        sxx += (px - meanX) ** 2;
+        sxy += (px - meanX) * (py - meanY);
+        x1 = Math.min(x1, px);
+        x2 = Math.max(x2, px);
+    }
+    if (sxx === 0) return null;
+
+    const slope = sxy / sxx;
+    const at = px => meanY + slope * (px - meanX);
+    return { x1, y1: at(x1), x2, y2: at(x2) };
+}
+
 function drawChart() {
     const canvas = $("chart");
     const rect = canvas.getBoundingClientRect();
     const dpr = window.devicePixelRatio || 1;
 
     chartHitTargets = [];
+    trends = new Map();
 
     const width = Math.max(600, rect.width);
     const height = 500;
@@ -710,7 +749,8 @@ function drawChart() {
     const compareMany = mode === "compare" && compareEvents.size > 1;
     const dotR = compareMany && chronological ? Math.max(2.5, Math.min(5, spacing * 0.45)) : 5;
     const lineW = dotR < 4 ? 1.5 : 2.5;
-    const lineAlpha = compareMany && !chronological ? 0.4 : 1;
+    const dotAlpha = showTrend ? 0.45 : 1;   // fade the raw data behind the trendlines
+    const lineAlpha = showTrend ? 0.25 : (compareMany && !chronological ? 0.4 : 1);
 
     for (const s of series) {
         ctx.strokeStyle = s.color;
@@ -728,7 +768,7 @@ function drawChart() {
             if (first) { ctx.moveTo(xx,yy); first = false; } else { ctx.lineTo(xx,yy); }
         }
         ctx.stroke();
-        ctx.globalAlpha = 1;
+        ctx.globalAlpha = dotAlpha;
 
         for (const row of s.rows) {
             const index = indexByX.get(xKey(row));
@@ -749,6 +789,42 @@ function drawChart() {
 
             chartHitTargets.push({ x: xx, y: yy, row, seriesKey: s.key });
         }
+        ctx.globalAlpha = 1;
+    }
+
+    // -------------------------------------------
+    // TRENDLINES (one per car, across all of its plotted stops)
+    // -------------------------------------------
+
+    if (showTrend) {
+        const pointsByCar = new Map();
+        for (const s of series) {
+            for (const row of s.rows) {
+                if (!pointsByCar.has(row.car)) pointsByCar.set(row.car, []);
+                pointsByCar.get(row.car).push([indexByX.get(xKey(row)), metricValue(row)]);
+            }
+        }
+
+        ctx.save();
+        ctx.beginPath(); ctx.rect(left, top, plotW, plotH); ctx.clip();
+        ctx.lineCap = "butt";
+
+        for (const [car, points] of pointsByCar) {
+            const fit = fitTrend(points);
+            if (!fit) continue;
+            const color = mode === "single" ? TREND_NEUTRAL : carColor.get(car);
+            trends.set(car, { ...fit, color });
+
+            ctx.beginPath();
+            ctx.moveTo(x(fit.x1), y(fit.y1));
+            ctx.lineTo(x(fit.x2), y(fit.y2));
+            // Dark outline first, so the line stays readable over the data.
+            ctx.setLineDash([]);
+            ctx.strokeStyle = "#171a21"; ctx.lineWidth = 6; ctx.stroke();
+            ctx.setLineDash([10, 5]);
+            ctx.strokeStyle = color; ctx.lineWidth = 3; ctx.stroke();
+        }
+        ctx.restore();
     }
 
     ctx.fillStyle = "#9aa1b0";
@@ -794,6 +870,14 @@ function renderLegend() {
             legend.appendChild(item);
         }
     }
+
+    // Trendline values at the left and right ends of each line.
+    for (const [car, t] of trends) {
+        const item = document.createElement("span");
+        item.className = "legend-item legend-trend";
+        item.innerHTML = `<span class="legend-line dashed" style="border-color:${t.color}"></span><span>Car ${escapeHtml(car)} trend: ${t.y1.toFixed(2)}s → ${t.y2.toFixed(2)}s</span>`;
+        legend.appendChild(item);
+    }
 }
 
 function renderChart() {
@@ -827,6 +911,13 @@ $("modeToggle").onclick = () => {
 $("mappingToggle").onclick = () => {
     mappingModes[mode] = mappingModes[mode] === "overlay" ? "chronological" : "overlay";
     applyModeVisibility();
+    renderChart();
+};
+
+$("trendToggle").onclick = () => {
+    showTrend = !showTrend;
+    $("trendValue").textContent = showTrend ? "On" : "Off";
+    $("trendToggle").setAttribute("aria-pressed", showTrend ? "true" : "false");
     renderChart();
 };
 
