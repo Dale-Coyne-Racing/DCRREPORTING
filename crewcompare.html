@@ -40,7 +40,7 @@ h1{margin:0;font-size:clamp(24px,3vw,34px);letter-spacing:-.03em}
 button{font:inherit}
 .small-btn{border:1px solid var(--border);border-radius:7px;background:transparent;color:var(--muted);padding:7px 9px;font-size:11px;cursor:pointer}
 .small-btn:hover{border-color:#454c5a;color:var(--text)}
-.mode-toggle{display:flex;align-items:center;gap:7px;margin-top:10px;padding:9px 10px;border:1px solid var(--border);border-radius:8px;background:var(--panel2);color:var(--text);font-size:11px;font-weight:750;cursor:pointer;width:100%;justify-content:space-between}.mode-toggle:hover{border-color:#454c5a}.mode-toggle .mode-value{color:var(--accent);font-size:10px;text-transform:uppercase;letter-spacing:.08em}
+.mode-toggle{display:flex;align-items:center;gap:7px;margin-top:0;padding:9px 10px;border:1px solid var(--border);border-radius:8px;background:var(--panel2);color:var(--text);font-size:11px;font-weight:750;cursor:pointer;width:100%;justify-content:space-between}.mode-toggle:hover{border-color:#454c5a}.mode-toggle .mode-value{color:var(--accent);font-size:10px;text-transform:uppercase;letter-spacing:.08em}
 .event-list{display:grid;gap:5px;max-height:430px;overflow:auto;padding-right:3px}
 .event-option{display:flex;align-items:center;gap:9px;width:100%;padding:9px 10px;border:1px solid transparent;border-radius:8px;background:transparent;color:var(--text);text-align:left;cursor:pointer}
 .event-option:hover{background:var(--panel2);border-color:var(--border)}
@@ -95,7 +95,7 @@ canvas{display:block;width:100%;height:500px}
 
 <div class="eyebrow">Overview</div>
 <h1>Stop Performance</h1>
-<div class="subtitle">Compare every recorded stop for a selected crew member across one or more events.</div>
+<div class="subtitle">Compare every recorded timing stop for a selected car across one or more events, or overlay several cars head-to-head.</div>
 
 <div id="error" class="error"></div>
 
@@ -105,9 +105,33 @@ canvas{display:block;width:100%;height:500px}
   <div class="panel-body">
 
     <div class="control-section">
-      <div class="control-heading">Person</div>
+      <div class="control-heading">Metric</div>
+      <select id="metricSelect" class="select">
+        <option value="stationary">Stationary Time</option>
+        <option value="pitlanetime">Pit Lane Time</option>
+        <option value="pitloss">Pit Loss</option>
+      </select>
+    </div>
+
+    <div class="control-section">
+      <div class="control-heading">View Mode</div>
+      <button id="modeToggle" class="mode-toggle" type="button" aria-pressed="false">
+        <span>Toggle view</span>
+        <span id="modeValue" class="mode-value">Single Car</span>
+      </button>
+    </div>
+
+    <div id="singleCarControls" class="control-section">
+      <div class="control-heading">Car</div>
       <select id="memberSelect" class="select">
-        <option value="">Select a member</option>
+        <option value="">Select a car</option>
+      </select>
+    </div>
+
+    <div id="compareEventControls" class="control-section" style="display:none">
+      <div class="control-heading">Event</div>
+      <select id="eventSelect" class="select">
+        <option value="">Select an event</option>
       </select>
     </div>
 
@@ -116,7 +140,7 @@ canvas{display:block;width:100%;height:500px}
       <input id="maxYInput" class="select" type="number" min="0.1" step="0.5" value="10" inputmode="decimal" aria-label="Maximum Y axis value">
     </div>
 
-    <div class="control-section">
+    <div id="mappingSection" class="control-section">
       <div class="control-heading">X-Axis Mapping</div>
       <button id="mappingToggle" class="mode-toggle" type="button" aria-pressed="false">
         <span>Toggle mapping</span>
@@ -124,16 +148,24 @@ canvas{display:block;width:100%;height:500px}
       </button>
     </div>
 
-    <div class="control-section">
+    <div id="singleEventListSection" class="control-section">
       <div class="control-heading">Events</div>
       <div class="button-row">
         <button id="selectAll" class="small-btn">All</button>
         <button id="selectNone" class="small-btn">None</button>
-        <button id="selectRaces" class="small-btn">Races</button>
-        <button id="selectPractice" class="small-btn">Practice</button>
       </div>
       <div id="eventList" class="event-list"></div>
       <div class="stat"><span>Events selected</span><strong id="eventCount">0</strong></div>
+    </div>
+
+    <div id="compareCarListSection" class="control-section" style="display:none">
+      <div class="control-heading">Cars</div>
+      <div class="button-row">
+        <button id="selectAllCars" class="small-btn">All</button>
+        <button id="selectNoneCars" class="small-btn">None</button>
+      </div>
+      <div id="carList" class="event-list"></div>
+      <div class="stat"><span>Cars selected</span><strong id="carCount">0</strong></div>
     </div>
 
   </div>
@@ -141,18 +173,19 @@ canvas{display:block;width:100%;height:500px}
 
 <section class="panel chart-panel">
   <div class="panel-header">
-    <div class="panel-title">Stop Time by Event</div>
-    <div id="chartSubtitle" class="panel-title">Select a member</div>
+    <div class="panel-title" id="chartTitle">Stationary Time by Event</div>
+    <div id="chartSubtitle" class="panel-title">Select a car</div>
   </div>
   <div class="chart-wrap">
     
-    <canvas id="chart" aria-label="Pit stop time line chart"></canvas>
+    <canvas id="chart" aria-label="Pit stop timing chart"></canvas>
     <div id="chartTooltip" class="chart-tooltip"></div>
   </div>
   <div id="legend" class="legend"></div>
-  <div class="note">
-    Every recorded stop belonging to the selected member and selected events is plotted.
+  <div class="note" id="chartNote">
+    Every recorded stop belonging to the selected car and selected events is plotted.
     Each event gets its own color. Stops are plotted in stop-number order within each event.
+    A thin white ring around a point means that stop happened under a yellow flag.
   </div>
 </section>
 </section>
@@ -162,143 +195,44 @@ canvas{display:block;width:100%;height:500px}
 
 <script>
 const API_URL = "https://crisp-publicly-mosquito.ngrok-free.app";
-const DEFAULT_MAX_Y = 10;
 
-const EVENT_COLORS = [
+const PALETTE = [
     "#ff6b00","#62a8ff","#58c46b","#e7bd48","#b879ff",
     "#ff5f7a","#35c7c0","#d98c5f","#a7d45b","#8d9eff",
     "#f08ad0","#6fd0ff"
 ];
 
+const METRICS = {
+    stationary:   { label: "Stationary Time", key: "stationary",  defaultMax: 10 },
+    pitlanetime:  { label: "Pit Lane Time",   key: "pitlanetime", defaultMax: 40 },
+    pitloss:      { label: "Pit Loss",        key: "pitloss",     defaultMax: 40 }
+};
+
 let allRows = [];
-let events = [];
-let selectedEvents = new Set();
-let selectedMember = "";
-let mappingMode = "overlay";
-let maxYSetting = DEFAULT_MAX_Y;
+let events = [];       // [{key, rows}] — key is the parsed event code (e.g. "26LAGR")
+let cars = [];         // sorted list of car numbers (as strings)
+let carColor = new Map();
+
+let selectedEvents = new Set();   // single-car mode: which events to show
+let selectedCars = new Set();     // compare mode: which cars to overlay
+
+let selectedMember = "";          // single-car mode: the one car being graphed
+let selectedEvent = "";           // compare mode: the one event being graphed
+
+let mode = "single";               // "single" | "compare"
+let metric = "stationary";
+let mappingMode = "overlay";       // single-car mode only: "overlay" | "chronological"
+let maxYSetting = METRICS[metric].defaultMax;
 let chartHitTargets = [];
 
 const $ = id => document.getElementById(id);
 
-function number(value) {
-    const n = Number(value);
-    return Number.isFinite(n) ? n : 0;
-}
-
-function formatDate(raw) {
-    if (!raw || String(raw).length !== 8) return raw || "Unknown date";
-    const s = String(raw);
-    const date = new Date(Number(s.slice(0,4)), Number(s.slice(4,6))-1, Number(s.slice(6,8)));
-    return date.toLocaleDateString(undefined,{month:"short",day:"numeric",year:"numeric"});
-}
-
-function normalizeRow(row) {
-    return {
-        ...row,
-        stopdate: String(row.stopdate ?? ""),
-        stopnum: number(row.stopnum),
-        member: String(row.member ?? "").trim(),
-        context: String(row.context ?? "").trim(),
-        stoptime: number(row.stoptime),
-        total: number(row.total)
-    };
-}
-
-/*
- * An event is one date/session. If the same date contains multiple
- * contexts, the context is included in the display name.
- */
-function buildEvents() {
-    const map = new Map();
-
-    for (const row of allRows) {
-        const key = `${row.stopdate}|${row.context}`;
-
-        if (!map.has(key)) {
-            map.set(key, {
-                key,
-                date: row.stopdate,
-                context: row.context || "Event",
-                rows: []
-            });
-        }
-
-        map.get(key).rows.push(row);
-    }
-
-    events = [...map.values()].sort((a,b) => {
-        if (a.date !== b.date) return a.date.localeCompare(b.date);
-        return a.context.localeCompare(b.context);
-    });
-
-    selectedEvents = new Set(events.map(e => e.key));
-}
-
-function getMembers() {
-    return [...new Set(
-        allRows
-            .map(r => r.car)
-            .filter(Boolean)
-    )].sort((a,b) => a.localeCompare(b));
-}
-
-function renderMembers() {
-    const select = $("memberSelect");
-    const members = getMembers();
-
-    select.innerHTML = `<option value="">Select a car</option>`;
-
-    for (const member of members) {
-        const option = document.createElement("option");
-        option.value = member;
-        option.textContent = member;
-        select.appendChild(option);
-    }
-
-    if (members.length) {
-        selectedMember = members[0];
-        select.value = selectedMember;
-    }
-}
-
-function renderEvents() {
-    const container = $("eventList");
-    container.innerHTML = "";
-
-    for (let i = 0; i < events.length; i++) {
-        const event = events[i];
-        const color = EVENT_COLORS[i % EVENT_COLORS.length];
-
-        const label = document.createElement("label");
-        label.className = "event-option";
-
-        const checkbox = document.createElement("input");
-        checkbox.type = "checkbox";
-        checkbox.checked = selectedEvents.has(event.key);
-
-        checkbox.onchange = () => {
-            if (checkbox.checked) selectedEvents.add(event.key);
-            else selectedEvents.delete(event.key);
-
-            renderChart();
-        };
-
-        const text = document.createElement("div");
-        text.style.minWidth = "0";
-        text.innerHTML = `
-            <div class="event-name">${escapeHtml(formatDate(event.date))}</div>
-            <div class="event-sub" style="color:${color}">${escapeHtml(event.context)}</div>
-        `;
-
-        const count = document.createElement("span");
-        count.className = "event-count";
-        count.textContent = `${event.rows.length} stops`;
-
-        label.append(checkbox, text, count);
-        container.appendChild(label);
-    }
-
-    $("eventCount").textContent = selectedEvents.size;
+function toNumOrNull(value) {
+    if (value === undefined || value === null) return null;
+    const trimmed = String(value).trim();
+    if (trimmed === "") return null;
+    const n = Number(trimmed);
+    return Number.isFinite(n) ? n : null;
 }
 
 function escapeHtml(value) {
@@ -310,17 +244,223 @@ function escapeHtml(value) {
         .replaceAll("'","&#039;");
 }
 
-function hexToRgb(hex) {
-    const clean = hex.replace("#","");
+// ---------------------------------------------
+// JSON FIELD MAPPING
+// ---------------------------------------------
+
+/*
+ * The API returns JSON objects, but we don't want to assume exact key
+ * spelling/casing (e.g. "In-lap time" vs "inLapTime" vs "in_lap_time").
+ * This looks a row's keys up case- and punctuation-insensitively against
+ * a list of acceptable aliases for each field.
+ */
+function normalizeKey(k) {
+    return String(k).toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+function getField(row, aliases) {
+    if (!row || typeof row !== "object") return undefined;
+    const wanted = aliases.map(normalizeKey);
+    for (const key of Object.keys(row)) {
+        if (wanted.includes(normalizeKey(key))) return row[key];
+    }
+    return undefined;
+}
+
+/*
+ * stopid looks like "26LAGR_2_1" — <event code>_<car>_<stopnum>.
+ * We already know car and stopnum from their own fields, so we strip
+ * that known suffix off the stopid to recover the event code. This still
+ * works correctly even if a future export mixes several events/races
+ * together in one response.
+ */
+function normalizeRow(raw) {
+    const car = String(getField(raw, ["car"]) ?? "").trim();
+    const stopnum = Number(getField(raw, ["stopnum", "stop num", "stop number"])) || 0;
+    const stopid = String(getField(raw, ["stopid", "stop id"]) ?? "").trim();
+
+    const suffix = `_${car}_${stopnum}`;
+    let event = stopid.endsWith(suffix) ? stopid.slice(0, stopid.length - suffix.length) : stopid;
+    if (!event) event = "Event";
+
+    const yellowRaw = getField(raw, ["yellow"]);
+    const yellow = yellowRaw === true || String(yellowRaw ?? "").trim().toUpperCase() === "Y";
+
     return {
-        r: parseInt(clean.slice(0,2),16),
-        g: parseInt(clean.slice(2,4),16),
-        b: parseInt(clean.slice(4,6),16)
+        stopid, car, stopnum, event,
+        stationary: toNumOrNull(getField(raw, ["stationary"])),
+        pitlanetime: toNumOrNull(getField(raw, ["pitlanetime", "pit lane time"])),
+        inlap: toNumOrNull(getField(raw, ["inlap", "in-lap time", "in lap time"])),
+        outlap: toNumOrNull(getField(raw, ["outlap", "out-lap time", "out lap time"])),
+        pitloss: toNumOrNull(getField(raw, ["pitloss", "pit loss"])),
+        yellow
     };
 }
 
+function metricValue(row) {
+    return row[METRICS[metric].key];
+}
+
+// ---------------------------------------------
+// DATA GROUPING
+// ---------------------------------------------
+
+function buildEvents() {
+    const map = new Map();
+
+    for (const row of allRows) {
+        if (!map.has(row.event)) map.set(row.event, { key: row.event, rows: [] });
+        map.get(row.event).rows.push(row);
+    }
+
+    events = [...map.values()].sort((a, b) => a.key.localeCompare(b.key, undefined, { numeric: true }));
+    selectedEvents = new Set(events.map(e => e.key));
+    if (events.length && !selectedEvent) selectedEvent = events[0].key;
+}
+
+function buildCars() {
+    cars = [...new Set(allRows.map(r => r.car).filter(Boolean))]
+        .sort((a, b) => (Number(a) - Number(b)) || a.localeCompare(b));
+
+    carColor = new Map(cars.map((c, i) => [c, PALETTE[i % PALETTE.length]]));
+}
+
+function eventColor(key) {
+    const idx = events.findIndex(e => e.key === key);
+    return PALETTE[(idx < 0 ? 0 : idx) % PALETTE.length];
+}
+
+// ---------------------------------------------
+// RENDER: CONTROLS
+// ---------------------------------------------
+
+function renderCarSelect() {
+    const select = $("memberSelect");
+    select.innerHTML = `<option value="">Select a car</option>`;
+
+    for (const car of cars) {
+        const option = document.createElement("option");
+        option.value = car;
+        option.textContent = `Car ${car}`;
+        select.appendChild(option);
+    }
+
+    if (cars.length && !selectedMember) selectedMember = cars[0];
+    select.value = selectedMember;
+}
+
+function renderEventSelect() {
+    const select = $("eventSelect");
+    select.innerHTML = `<option value="">Select an event</option>`;
+
+    for (const event of events) {
+        const option = document.createElement("option");
+        option.value = event.key;
+        option.textContent = `${event.key} (${event.rows.length} stops)`;
+        select.appendChild(option);
+    }
+
+    if (events.length && !selectedEvent) selectedEvent = events[0].key;
+    select.value = selectedEvent;
+}
+
+function renderEventChecklist() {
+    const container = $("eventList");
+    container.innerHTML = "";
+
+    for (const event of events) {
+        const color = eventColor(event.key);
+
+        const label = document.createElement("label");
+        label.className = "event-option";
+
+        const checkbox = document.createElement("input");
+        checkbox.type = "checkbox";
+        checkbox.checked = selectedEvents.has(event.key);
+        checkbox.onchange = () => {
+            if (checkbox.checked) selectedEvents.add(event.key);
+            else selectedEvents.delete(event.key);
+            renderChart();
+        };
+
+        const text = document.createElement("div");
+        text.style.minWidth = "0";
+        text.innerHTML = `
+            <div class="event-name" style="color:${color}">${escapeHtml(event.key)}</div>
+            <div class="event-sub">${event.rows.length} stops</div>
+        `;
+
+        const count = document.createElement("span");
+        count.className = "event-count";
+        count.textContent = `${new Set(event.rows.map(r => r.car)).size} cars`;
+
+        label.append(checkbox, text, count);
+        container.appendChild(label);
+    }
+
+    $("eventCount").textContent = selectedEvents.size;
+}
+
+function renderCarChecklist() {
+    const container = $("carList");
+    container.innerHTML = "";
+
+    const eventRows = events.find(e => e.key === selectedEvent)?.rows ?? [];
+    const availableCars = cars.filter(c => eventRows.some(r => r.car === c));
+
+    for (const car of availableCars) {
+        const color = carColor.get(car);
+        const count = eventRows.filter(r => r.car === car).length;
+
+        const label = document.createElement("label");
+        label.className = "event-option";
+
+        const checkbox = document.createElement("input");
+        checkbox.type = "checkbox";
+        checkbox.checked = selectedCars.has(car);
+        checkbox.onchange = () => {
+            if (checkbox.checked) selectedCars.add(car);
+            else selectedCars.delete(car);
+            renderChart();
+        };
+
+        const text = document.createElement("div");
+        text.style.minWidth = "0";
+        text.innerHTML = `<div class="event-name" style="color:${color}">Car ${escapeHtml(car)}</div>`;
+
+        const countEl = document.createElement("span");
+        countEl.className = "event-count";
+        countEl.textContent = `${count} stops`;
+
+        label.append(checkbox, text, countEl);
+        container.appendChild(label);
+    }
+
+    $("carCount").textContent = selectedCars.size;
+}
+
+function resetCarsForEvent() {
+    const eventRows = events.find(e => e.key === selectedEvent)?.rows ?? [];
+    const availableCars = cars.filter(c => eventRows.some(r => r.car === c));
+    selectedCars = new Set(availableCars);
+}
+
+function applyModeVisibility() {
+    const single = mode === "single";
+    $("singleCarControls").style.display = single ? "" : "none";
+    $("compareEventControls").style.display = single ? "none" : "";
+    $("mappingSection").style.display = single ? "" : "none";
+    $("singleEventListSection").style.display = single ? "" : "none";
+    $("compareCarListSection").style.display = single ? "none" : "";
+    $("modeValue").textContent = single ? "Single Car" : "Compare Cars";
+    $("modeToggle").setAttribute("aria-pressed", single ? "false" : "true");
+}
+
+// ---------------------------------------------
+// CHART
+// ---------------------------------------------
+
 function drawChart() {
-    
     const canvas = $("chart");
     const rect = canvas.getBoundingClientRect();
     const dpr = window.devicePixelRatio || 1;
@@ -337,146 +477,113 @@ function drawChart() {
     ctx.setTransform(dpr,0,0,dpr,0,0);
     ctx.clearRect(0,0,width,height);
 
-    const left = 62;
-    const right = 24;
-    const top = 30;
-    const bottom = 62;
-
+    const left = 62, right = 24, top = 30, bottom = 62;
     const plotW = width - left - right;
     const plotH = height - top - bottom;
 
     ctx.fillStyle = "#171a21";
     ctx.fillRect(0,0,width,height);
 
-    const selected = events.filter(e => selectedEvents.has(e.key));
+    const metricInfo = METRICS[metric];
 
-    if (!selectedMember || !selected.length) {
+    function emptyMessage(msg, subtitle) {
         ctx.fillStyle = "#9aa1b0";
         ctx.font = "13px Inter, system-ui, sans-serif";
         ctx.textAlign = "center";
-        ctx.fillText(
-            !selectedMember ? "Select a car to graph." : "Select at least one event.",
-            width / 2,
-            height / 2
-        );
-        $("chartSubtitle").textContent = !selectedMember ? "Select a car" : "Select events";
-        return;
+        ctx.fillText(msg, width/2, height/2);
+        $("chartSubtitle").textContent = subtitle;
     }
 
-    const series = [];
+    // -------------------------------------------
+    // Build the series list, independent of mode
+    // -------------------------------------------
 
-    for (const event of selected) {
-        const rows = event.rows
-            .filter(r => r.car === selectedMember)
-            .filter((row, index, array) =>
-                index === array.findIndex(r => r.stopid === row.stopid)
-            )
-            .sort((a, b) => {
-                const stopCompare = a.stopnum - b.stopnum;
-                return stopCompare || a.stopdate.localeCompare(b.stopdate);
-            });
+    let series = [];        // [{key, color, rows}]
+    let chronological = false;
 
-        if (!rows.length) continue;
+    if (mode === "single") {
+        if (!selectedMember) { emptyMessage("Select a car to graph.", "Select a car"); return; }
+        const activeEvents = events.filter(e => selectedEvents.has(e.key));
+        if (!activeEvents.length) { emptyMessage("Select at least one event.", "Select events"); return; }
 
-        series.push({
-            event,
-            color: EVENT_COLORS[events.indexOf(event) % EVENT_COLORS.length],
-            rows
-        });
-    }
+        for (const event of activeEvents) {
+            const rows = event.rows
+                .filter(r => r.car === selectedMember && metricValue(r) !== null)
+                .filter((row, idx, arr) => idx === arr.findIndex(r => r.stopid === row.stopid))
+                .sort((a,b) => a.stopnum - b.stopnum);
 
-    if (!series.length) {
-        ctx.fillStyle = "#9aa1b0";
-        ctx.font = "13px Inter, system-ui, sans-serif";
-        ctx.textAlign = "center";
-        ctx.fillText(`No stops found for ${selectedMember} in the selected events.`, width/2, height/2);
-        $("chartSubtitle").textContent = `${selectedMember} · No stops`;
-        return;
-    }
-
-    // Fixed user-controlled Y-axis ceiling.
-    // Default is 10 seconds.
-    const maxY = maxYSetting;
-
-    function y(value) {
-        return top + plotH - (value / maxY) * plotH;
-    }
-
-    // ---------------------------------------------
-    // X AXIS MAPPING
-    //
-    // Overlay:
-    //   x = stop number. Every event's stop #1 lines
-    //   up with every other event's stop #1, etc.
-    //
-    // Chronological:
-    //   x = actual event date + stop number. Dates are
-    //   compared as YYYYMMDD integers, then stopnum breaks
-    //   ties within the same day.
-    // ---------------------------------------------
-
-    const chronological = mappingMode === "chronological";
-
-    let xEntries;
-
-    if (chronological) {
-        const allStops = series.flatMap(s =>
-            s.rows.map(row => ({
-                date: row.stopdate,
-                stopnum: row.stopnum
-            }))
-        );
-
-        const unique = new Map();
-
-        for (const item of allStops) {
-            const key = `${item.date}|${item.stopnum}`;
-            if (!unique.has(key)) unique.set(key, item);
+            if (rows.length) series.push({ key: event.key, color: eventColor(event.key), rows });
         }
 
-        xEntries = [...unique.values()].sort((a,b) => {
-            const dateCompare = Number(a.date) - Number(b.date);
-            return dateCompare || a.stopnum - b.stopnum;
-        });
+        if (!series.length) {
+            emptyMessage(`No ${metricInfo.label.toLowerCase()} data for ${selectedMember} in the selected events.`, `Car ${selectedMember} · No stops`);
+            return;
+        }
+
+        chronological = mappingMode === "chronological";
     } else {
-        xEntries = [...new Set(
-            series.flatMap(s => s.rows.map(r => r.stopnum))
-        )].sort((a,b) => a-b);
+        if (!selectedEvent) { emptyMessage("Select an event to graph.", "Select an event"); return; }
+        if (!selectedCars.size) { emptyMessage("Select at least one car.", "Select cars"); return; }
+
+        const eventRows = events.find(e => e.key === selectedEvent)?.rows ?? [];
+
+        for (const car of cars) {
+            if (!selectedCars.has(car)) continue;
+            const rows = eventRows
+                .filter(r => r.car === car && metricValue(r) !== null)
+                .sort((a,b) => a.stopnum - b.stopnum);
+
+            if (rows.length) series.push({ key: car, color: carColor.get(car), rows });
+        }
+
+        if (!series.length) {
+            emptyMessage(`No ${metricInfo.label.toLowerCase()} data for the selected cars in ${selectedEvent}.`, `${selectedEvent} · No stops`);
+            return;
+        }
     }
 
-    const xKey = item => chronological
-        ? `${item.stopdate}|${item.stopnum}`
-        : String(item.stopnum);
+    // -------------------------------------------
+    // X AXIS ENTRIES
+    // -------------------------------------------
 
-    const indexByX = new Map(
-        xEntries.map((item, index) => {
-            const key = chronological
-                ? `${item.date}|${item.stopnum}`
-                : String(item);
-            return [key, index];
-        })
-    );
+    let xEntries, xKey, indexByX;
+
+    if (chronological) {
+        const seen = new Map();
+        for (const s of series) {
+            for (const row of s.rows) {
+                const key = `${row.event}|${row.stopnum}`;
+                if (!seen.has(key)) seen.set(key, { event: row.event, stopnum: row.stopnum });
+            }
+        }
+        xEntries = [...seen.values()].sort((a,b) => a.event.localeCompare(b.event, undefined, {numeric:true}) || a.stopnum - b.stopnum);
+        xKey = row => `${row.event}|${row.stopnum}`;
+        indexByX = new Map(xEntries.map((e, i) => [`${e.event}|${e.stopnum}`, i]));
+    } else {
+        xEntries = [...new Set(series.flatMap(s => s.rows.map(r => r.stopnum)))].sort((a,b) => a-b);
+        xKey = row => String(row.stopnum);
+        indexByX = new Map(xEntries.map((v, i) => [String(v), i]));
+    }
 
     function x(index) {
         if (xEntries.length <= 1) return left + plotW / 2;
         return left + (index / (xEntries.length - 1)) * plotW;
     }
 
-    // ---------------------------------------------
+    const maxY = maxYSetting;
+    function y(value) { return top + plotH - (value / maxY) * plotH; }
+
+    // -------------------------------------------
     // Y GRID
-    // ---------------------------------------------
+    // -------------------------------------------
 
     const yStep = maxY <= 8 ? 0.5 : (maxY <= 20 ? 1 : 5);
 
     for (let value = 0; value <= maxY + .001; value += yStep) {
         const yy = y(value);
-
         ctx.strokeStyle = value === 0 ? "#596170" : "#2a303b";
         ctx.lineWidth = value === 0 ? 1.5 : 1;
-        ctx.beginPath();
-        ctx.moveTo(left,yy);
-        ctx.lineTo(width-right,yy);
-        ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(left,yy); ctx.lineTo(width-right,yy); ctx.stroke();
 
         ctx.fillStyle = "#7f8796";
         ctx.font = "10px Inter, system-ui, sans-serif";
@@ -484,47 +591,33 @@ function drawChart() {
         ctx.fillText(value.toFixed(value % 1 ? 1 : 0), left-9, yy+3);
     }
 
-    // ---------------------------------------------
+    // -------------------------------------------
     // X GRID + LABELS
-    // ---------------------------------------------
+    // -------------------------------------------
 
     if (chronological) {
-        // Draw every selected stop position, but avoid unreadable labels
-        // when a year contains a large number of stops.
         const maxLabels = 18;
         const labelEvery = Math.max(1, Math.ceil(xEntries.length / maxLabels));
 
         for (let i = 0; i < xEntries.length; i++) {
             const xx = x(i);
+            ctx.strokeStyle = "#222832"; ctx.lineWidth = 1;
+            ctx.beginPath(); ctx.moveTo(xx,top); ctx.lineTo(xx,height-bottom); ctx.stroke();
 
-            ctx.strokeStyle = "#222832";
-            ctx.lineWidth = 1;
-            ctx.beginPath();
-            ctx.moveTo(xx,top);
-            ctx.lineTo(xx,height-bottom);
-            ctx.stroke();
-
-            const entry = xEntries[i];
-            const showLabel = i % labelEvery === 0 || i === xEntries.length - 1;
-
-            if (showLabel) {
+            if (i % labelEvery === 0 || i === xEntries.length - 1) {
+                const entry = xEntries[i];
                 ctx.fillStyle = "#7f8796";
                 ctx.font = "10px Inter, system-ui, sans-serif";
                 ctx.textAlign = "center";
-                ctx.fillText(formatDate(entry.date), xx, height-bottom+18);
+                ctx.fillText(entry.event, xx, height-bottom+18);
                 ctx.fillText(`#${entry.stopnum}`, xx, height-bottom+32);
             }
         }
     } else {
         for (let i = 0; i < xEntries.length; i++) {
             const xx = x(i);
-
-            ctx.strokeStyle = "#222832";
-            ctx.lineWidth = 1;
-            ctx.beginPath();
-            ctx.moveTo(xx,top);
-            ctx.lineTo(xx,height-bottom);
-            ctx.stroke();
+            ctx.strokeStyle = "#222832"; ctx.lineWidth = 1;
+            ctx.beginPath(); ctx.moveTo(xx,top); ctx.lineTo(xx,height-bottom); ctx.stroke();
 
             ctx.fillStyle = "#7f8796";
             ctx.font = "10px Inter, system-ui, sans-serif";
@@ -533,293 +626,263 @@ function drawChart() {
         }
     }
 
-    // ---------------------------------------------
-    // EVENT SERIES
-    // ---------------------------------------------
+    // -------------------------------------------
+    // SERIES LINES + DOTS
+    // -------------------------------------------
 
     for (const s of series) {
         ctx.strokeStyle = s.color;
-        ctx.fillStyle = s.color;
         ctx.lineWidth = 2.5;
         ctx.lineJoin = "round";
         ctx.lineCap = "round";
-
         ctx.beginPath();
 
         let first = true;
-
-        for (const row of s.rows) {
-            const key = xKey(row);
-            const index = indexByX.get(key);
-            if (index === undefined) continue;
-
-            const xx = x(index);
-            const yy = y(row.stoptime);
-
-            if (first) {
-                ctx.moveTo(xx,yy);
-                first = false;
-            } else {
-                ctx.lineTo(xx,yy);
-            }
-        }
-
-        ctx.stroke();
-
-        // Dots on every stop.
         for (const row of s.rows) {
             const index = indexByX.get(xKey(row));
             if (index === undefined) continue;
+            const xx = x(index), yy = y(metricValue(row));
+            if (first) { ctx.moveTo(xx,yy); first = false; } else { ctx.lineTo(xx,yy); }
+        }
+        ctx.stroke();
 
-            const xx = x(index);
-            const yy = y(row.stoptime);
+        for (const row of s.rows) {
+            const index = indexByX.get(xKey(row));
+            if (index === undefined) continue;
+            const xx = x(index), yy = y(metricValue(row));
 
             ctx.fillStyle = s.color;
-            ctx.beginPath();
-            ctx.arc(xx,yy,5,0,Math.PI*2);
-            ctx.fill();
+            ctx.beginPath(); ctx.arc(xx,yy,5,0,Math.PI*2); ctx.fill();
 
             ctx.fillStyle = "#171a21";
-            ctx.beginPath();
-            ctx.arc(xx,yy,2,0,Math.PI*2);
-            ctx.fill();
+            ctx.beginPath(); ctx.arc(xx,yy,2,0,Math.PI*2); ctx.fill();
 
-            chartHitTargets.push({
-                x: xx,
-                y: yy,
-                row,
-                event: s.event
-            });
+            if (row.yellow) {
+                ctx.strokeStyle = "#ffffff";
+                ctx.lineWidth = 1.3;
+                ctx.beginPath(); ctx.arc(xx,yy,7.5,0,Math.PI*2); ctx.stroke();
+            }
+
+            chartHitTargets.push({ x: xx, y: yy, row, seriesKey: s.key });
         }
     }
 
     ctx.fillStyle = "#9aa1b0";
     ctx.font = "10px Inter, system-ui, sans-serif";
     ctx.textAlign = "center";
-    ctx.fillText(
-        chronological ? "Chronological Stop Sequence" : "Stop Number",
-        left + plotW/2,
-        height-10
-    );
+    ctx.fillText(chronological ? "Chronological Stop Sequence" : "Stop Number", left + plotW/2, height-10);
 
     ctx.save();
     ctx.translate(15, top + plotH/2);
     ctx.rotate(-Math.PI/2);
-    ctx.fillText("Total Stop Time (s)",0,0);
+    ctx.fillText(`${metricInfo.label} (s)`,0,0);
     ctx.restore();
 
-    $("chartSubtitle").textContent =
-        `${selectedMember} · ${series.reduce((n,s) => n+s.rows.length,0)} stops · ${chronological ? "Chronological" : "Overlay"}`;
+    const totalStops = series.reduce((n,s) => n+s.rows.length,0);
+    if (mode === "single") {
+        $("chartSubtitle").textContent = `Car ${selectedMember} · ${totalStops} stops · ${chronological ? "Chronological" : "Overlay"}`;
+    } else {
+        $("chartSubtitle").textContent = `${selectedEvent} · ${series.length} cars · ${totalStops} stops`;
+    }
 }
 
 function renderLegend() {
     const legend = $("legend");
     legend.innerHTML = "";
 
-    for (const event of events) {
-        if (!selectedEvents.has(event.key)) continue;
-
-        const color = EVENT_COLORS[events.indexOf(event) % EVENT_COLORS.length];
-        const item = document.createElement("span");
-        item.className = "legend-item";
-        item.innerHTML = `
-            <span class="legend-line" style="background:${color}"></span>
-            <span>${escapeHtml(formatDate(event.date))} · ${escapeHtml(event.context)}</span>
-        `;
-        legend.appendChild(item);
+    if (mode === "single") {
+        for (const event of events) {
+            if (!selectedEvents.has(event.key)) continue;
+            const color = eventColor(event.key);
+            const item = document.createElement("span");
+            item.className = "legend-item";
+            item.innerHTML = `<span class="legend-line" style="background:${color}"></span><span>${escapeHtml(event.key)}</span>`;
+            legend.appendChild(item);
+        }
+    } else {
+        for (const car of cars) {
+            if (!selectedCars.has(car)) continue;
+            const color = carColor.get(car);
+            const item = document.createElement("span");
+            item.className = "legend-item";
+            item.innerHTML = `<span class="legend-line" style="background:${color}"></span><span>Car ${escapeHtml(car)}</span>`;
+            legend.appendChild(item);
+        }
     }
 }
 
 function renderChart() {
     $("eventCount").textContent = selectedEvents.size;
+    $("carCount").textContent = selectedCars.size;
+    $("chartTitle").textContent = `${METRICS[metric].label} by ${mode === "single" ? "Event" : "Car"}`;
     drawChart();
     renderLegend();
 }
 
+// ---------------------------------------------
+// EVENT HANDLERS
+// ---------------------------------------------
+
+$("metricSelect").onchange = () => {
+    metric = $("metricSelect").value;
+    maxYSetting = METRICS[metric].defaultMax;
+    $("maxYInput").value = maxYSetting;
+    renderChart();
+};
+
+$("modeToggle").onclick = () => {
+    mode = mode === "single" ? "compare" : "single";
+    applyModeVisibility();
+
+    if (mode === "compare") {
+        if (!selectedEvent && events.length) selectedEvent = events[0].key;
+        $("eventSelect").value = selectedEvent;
+        resetCarsForEvent();
+        renderCarChecklist();
+    } else {
+        renderEventChecklist();
+    }
+
+    renderChart();
+};
+
 $("mappingToggle").onclick = () => {
     mappingMode = mappingMode === "overlay" ? "chronological" : "overlay";
-    const chronological = mappingMode === "chronological";
-    $("mappingMode").textContent = chronological ? "Chronological" : "Overlay";
-    $("mappingToggle").setAttribute("aria-pressed", chronological ? "true" : "false");
+    const chrono = mappingMode === "chronological";
+    $("mappingMode").textContent = chrono ? "Chronological" : "Overlay";
+    $("mappingToggle").setAttribute("aria-pressed", chrono ? "true" : "false");
     renderChart();
 };
 
 $("maxYInput").addEventListener("input", () => {
     const value = Number($("maxYInput").value);
-    if (Number.isFinite(value) && value > 0) {
-        maxYSetting = value;
-        renderChart();
-    }
+    if (Number.isFinite(value) && value > 0) { maxYSetting = value; renderChart(); }
 });
 
 $("maxYInput").addEventListener("change", () => {
     const value = Number($("maxYInput").value);
-    if (!Number.isFinite(value) || value <= 0) {
-        $("maxYInput").value = maxYSetting;
-        return;
-    }
+    if (!Number.isFinite(value) || value <= 0) { $("maxYInput").value = maxYSetting; return; }
     maxYSetting = value;
     renderChart();
 });
-
-$("chart").addEventListener("click", (event) => {
-    const canvas = $("chart");
-    const rect = canvas.getBoundingClientRect();
-
-    const scaleX =
-        canvas.width / (window.devicePixelRatio || 1) / rect.width;
-
-    const scaleY =
-        canvas.height / (window.devicePixelRatio || 1) / rect.height;
-
-    const clickX =
-        (event.clientX - rect.left) * scaleX;
-
-    const clickY =
-        (event.clientY - rect.top) * scaleY;
-
-    let nearest = null;
-    let nearestDistance = Infinity;
-
-    for (const target of chartHitTargets) {
-        const dx = clickX - target.x;
-        const dy = clickY - target.y;
-        const distance = Math.sqrt(dx * dx + dy * dy);
-
-        if (distance < nearestDistance) {
-            nearestDistance = distance;
-            nearest = target;
-        }
-    }
-
-    if (!nearest || nearestDistance > 12) return;
-
-    const params = new URLSearchParams({
-        stopdate: nearest.row.stopdate,
-        stopnum: String(nearest.row.stopnum)
-    });
-
-    window.location.href = `analysis.html?${params.toString()}`;
-});
-
-$("chart").addEventListener("mousemove", (event) => {
-    const canvas = $("chart");
-    const rect = canvas.getBoundingClientRect();
-
-    const scaleX =
-        canvas.width / (window.devicePixelRatio || 1) / rect.width;
-
-    const scaleY =
-        canvas.height / (window.devicePixelRatio || 1) / rect.height;
-
-    const mouseX =
-        (event.clientX - rect.left) * scaleX;
-
-    const mouseY =
-        (event.clientY - rect.top) * scaleY;
-
-    let nearest = null;
-    let nearestDistance = Infinity;
-
-    // Find the closest plotted dot to the mouse.
-    for (const target of chartHitTargets) {
-        const dx = mouseX - target.x;
-        const dy = mouseY - target.y;
-        const distance = Math.sqrt(dx * dx + dy * dy);
-
-        if (distance < nearestDistance) {
-            nearestDistance = distance;
-            nearest = target;
-        }
-    }
-
-    const tooltip = $("chartTooltip");
-
-    // Only show the tooltip when we're close enough to a dot.
-    if (!nearest || nearestDistance > 12) {
-        tooltip.style.display = "none";
-        return;
-    }
-
-    tooltip.textContent = `${nearest.row.stoptime.toFixed(3)}s`;
-
-    tooltip.style.left = `${event.clientX + 12}px`;
-    tooltip.style.top = `${event.clientY + 12}px`;
-
-    tooltip.style.display = "block";
-});
-
-$("chart").addEventListener("mouseleave", () => {
-    $("chartTooltip").style.display = "none";
-});
-
-$("chart").style.cursor = "pointer";
 
 $("memberSelect").onchange = () => {
     selectedMember = $("memberSelect").value;
     renderChart();
 };
 
-$("selectAll").onclick = () => {
-    selectedEvents = new Set(events.map(e => e.key));
-    renderEvents();
+$("eventSelect").onchange = () => {
+    selectedEvent = $("eventSelect").value;
+    resetCarsForEvent();
+    renderCarChecklist();
     renderChart();
 };
 
-$("selectRaces").onclick = () => {
-    selectedEvents = new Set(events.filter(e => e.context != "PRACTICE").map(e => e.key));
-    renderEvents();
-    renderChart();
-};
+$("selectAll").onclick = () => { selectedEvents = new Set(events.map(e => e.key)); renderEventChecklist(); renderChart(); };
+$("selectNone").onclick = () => { selectedEvents.clear(); renderEventChecklist(); renderChart(); };
 
-$("selectPractice").onclick = () => {
-    selectedEvents = new Set(events.filter(e => e.context === "PRACTICE").map(e => e.key));
-    renderEvents();
-    renderChart();
+$("selectAllCars").onclick = () => {
+    const eventRows = events.find(e => e.key === selectedEvent)?.rows ?? [];
+    selectedCars = new Set(cars.filter(c => eventRows.some(r => r.car === c)));
+    renderCarChecklist(); renderChart();
 };
+$("selectNoneCars").onclick = () => { selectedCars.clear(); renderCarChecklist(); renderChart(); };
 
-$("selectNone").onclick = () => {
-    selectedEvents.clear();
-    renderEvents();
-    renderChart();
-};
+$("chart").addEventListener("click", (event) => {
+    const canvas = $("chart");
+    const rect = canvas.getBoundingClientRect();
+    const scaleX = canvas.width / (window.devicePixelRatio || 1) / rect.width;
+    const scaleY = canvas.height / (window.devicePixelRatio || 1) / rect.height;
+    const clickX = (event.clientX - rect.left) * scaleX;
+    const clickY = (event.clientY - rect.top) * scaleY;
+
+    let nearest = null, nearestDistance = Infinity;
+    for (const target of chartHitTargets) {
+        const dx = clickX - target.x, dy = clickY - target.y;
+        const distance = Math.sqrt(dx*dx + dy*dy);
+        if (distance < nearestDistance) { nearestDistance = distance; nearest = target; }
+    }
+    if (!nearest || nearestDistance > 12) return;
+
+    const params = new URLSearchParams({
+        stopid: nearest.row.stopid,
+        event: nearest.row.event,
+        car: nearest.row.car,
+        stopnum: String(nearest.row.stopnum)
+    });
+    window.location.href = `analysis.html?${params.toString()}`;
+});
+
+$("chart").addEventListener("mousemove", (event) => {
+    const canvas = $("chart");
+    const rect = canvas.getBoundingClientRect();
+    const scaleX = canvas.width / (window.devicePixelRatio || 1) / rect.width;
+    const scaleY = canvas.height / (window.devicePixelRatio || 1) / rect.height;
+    const mouseX = (event.clientX - rect.left) * scaleX;
+    const mouseY = (event.clientY - rect.top) * scaleY;
+
+    let nearest = null, nearestDistance = Infinity;
+    for (const target of chartHitTargets) {
+        const dx = mouseX - target.x, dy = mouseY - target.y;
+        const distance = Math.sqrt(dx*dx + dy*dy);
+        if (distance < nearestDistance) { nearestDistance = distance; nearest = target; }
+    }
+
+    const tooltip = $("chartTooltip");
+    if (!nearest || nearestDistance > 12) { tooltip.style.display = "none"; return; }
+
+    const label = mode === "single" ? nearest.row.event : `Car ${nearest.row.car}`;
+    const flag = nearest.row.yellow ? " • Yellow Flag" : "";
+    tooltip.textContent = `${label} #${nearest.row.stopnum} · ${metricValue(nearest.row).toFixed(3)}s${flag}`;
+    tooltip.style.left = `${event.clientX + 12}px`;
+    tooltip.style.top = `${event.clientY + 12}px`;
+    tooltip.style.display = "block";
+});
+
+$("chart").addEventListener("mouseleave", () => { $("chartTooltip").style.display = "none"; });
+$("chart").style.cursor = "pointer";
+
+window.addEventListener("resize", () => { if (allRows.length) renderChart(); });
+
+// ---------------------------------------------
+// LOAD
+// ---------------------------------------------
 
 async function loadData() {
     try {
-        const response = await fetch(`${API_URL}/api/pitstops`, {
+        const response = await fetch(`${API_URL}/api/seriesstops`, {
             headers: {"ngrok-skip-browser-warning":"true"}
         });
 
-        if (!response.ok) {
-            throw new Error(`API returned HTTP ${response.status}`);
-        }
+        if (!response.ok) throw new Error(`API returned HTTP ${response.status}`);
 
         const data = await response.json();
 
         if (!Array.isArray(data)) {
-            throw new Error("API response was not an array.");
+            throw new Error("API response was not an array of rows.");
         }
+        if (!data.length) throw new Error("API returned zero rows.");
 
         allRows = data.map(normalizeRow);
         buildEvents();
-        renderMembers();
-        renderEvents();
+        buildCars();
+        renderCarSelect();
+        renderEventSelect();
+        renderEventChecklist();
+        resetCarsForEvent();
+        renderCarChecklist();
+        applyModeVisibility();
         renderChart();
 
         $("statusText").textContent = `${allRows.length} records loaded`;
-
     } catch (error) {
         console.error(error);
         $("statusText").textContent = "Connection error";
         $("statusDot").style.background = "var(--danger)";
         $("error").style.display = "block";
-        $("error").textContent = `Could not load pit stop data: ${error.message}`;
+        $("error").textContent = `Could not load timing stop data: ${error.message}`;
     }
 }
-
-window.addEventListener("resize", () => {
-    if (allRows.length) renderChart();
-});
 
 loadData();
 </script>
